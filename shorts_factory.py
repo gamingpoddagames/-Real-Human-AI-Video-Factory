@@ -1,29 +1,27 @@
-import os, random, subprocess, textwrap
+import os, random, subprocess
 from pathlib import Path
 import torch
-from diffusers import StableDiffusionPipeline
-from PIL import Image, ImageDraw, ImageFont
+from diffusers import AnimateDiffPipeline, MotionAdapter, DDIMScheduler
+from diffusers.utils import export_to_video
 out=Path("shorts_output"); out.mkdir(exist_ok=True)
-topics=[
-("A walk in the rain",["A quiet rainy morning can change your mood.","Slow down and notice the world around you.","Even ordinary moments can become beautiful memories."],["photorealistic adult walking on a rainy tropical street","photorealistic adult watching rain from a cafe window","photorealistic tropical street after rain, warm sunlight"]),
-("Small steps",["Big changes begin with small steps.","Make time for one useful thing today.","Keep going, even when progress feels slow."],["photorealistic adult tying running shoes at dawn","photorealistic adult walking along a green park path","photorealistic adult smiling at sunrise"])]
-title, lines, prompts=random.choice(topics)
-torch.set_num_threads(4)
-pipe=StableDiffusionPipeline.from_pretrained("stable-diffusion-v1-5/stable-diffusion-v1-5",torch_dtype=torch.float32)
-pipe.enable_attention_slicing()
-font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",58)
 def run(*args): subprocess.run(args,check=True)
-for i,(line,prompt) in enumerate(zip(lines,prompts)):
-    img=pipe(prompt+", cinematic natural light, realistic photography",width=384,height=640,num_inference_steps=18).images[0]
-    img.save(out/f"scene{i}.png")
-    overlay=Image.new("RGBA",(1080,1920))
-    d=ImageDraw.Draw(overlay)
-    d.rounded_rectangle((55,1400,1025,1750),radius=35,fill=(0,0,0,180))
-    d.multiline_text((540,1575),"\n".join(textwrap.wrap(line,28)),font=font,anchor="mm",align="center",fill="white",spacing=12)
-    overlay.save(out/f"caption{i}.png")
-    run("espeak-ng","-v","en-us","-s","145","-w",str(out/f"voice{i}.wav"),line)
-    duration=max(5,float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",str(out/f"voice{i}.wav")]))+0.5)
-    run("ffmpeg","-y","-i",str(out/f"scene{i}.png"),"-i",str(out/f"caption{i}.png"),"-i",str(out/f"voice{i}.wav"),"-filter_complex","[0:v]scale=1080:1920,zoompan=z='min(zoom+0.0008,1.15)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=300:s=1080x1920:fps=24[v];[v][1:v]overlay=0:0","-af","apad","-t",str(duration),"-c:v","libx264","-preset","fast","-pix_fmt","yuv420p","-c:a","aac",str(out/f"clip{i}.mp4"))
-(out/"concat.txt").write_text("\n".join(f"file 'clip{i}.mp4'" for i in range(len(lines))))
-run("ffmpeg","-y","-f","concat","-safe","0","-i",str(out/"concat.txt"),"-c","copy",str(out/"short.mp4"))
-(out/"script.txt").write_text(title+"\n"+"\n".join(lines))
+torch.set_num_threads(min(4,os.cpu_count() or 1))
+adapter=MotionAdapter.from_pretrained("guoyww/animatediff-motion-adapter-v1-5-2",torch_dtype=torch.float32)
+pipe=AnimateDiffPipeline.from_pretrained("stable-diffusion-v1-5/stable-diffusion-v1-5",motion_adapter=adapter,torch_dtype=torch.float32)
+pipe.scheduler=DDIMScheduler.from_config(pipe.scheduler.config,clip_sample=False,timestep_spacing="linspace",beta_schedule="linear",steps_offset=1)
+pipe.enable_vae_slicing()
+pipe.enable_attention_slicing()
+prompt=os.getenv("VIDEO_PROMPT") or "An adult woman walking slowly along a tropical garden path, medium full body shot, natural arm swing, gentle breeze, cinematic live action, photorealistic"
+(out/"prompt.txt").write_text(prompt)
+frames=pipe(prompt=prompt,negative_prompt="cartoon, still image, deformed hands, extra limbs, distorted face",height=384,width=256,num_frames=24,num_inference_steps=15,guidance_scale=7.0,generator=torch.Generator().manual_seed(random.randrange(2**32))).frames[0]
+export_to_video(frames,str(out/"raw.mp4"),fps=8)
+# Interpolate actual generated motion, not a still-image zoom.
+run("ffmpeg","-y","-i",str(out/"raw.mp4"),"-vf","minterpolate=fps=24:mi_mode=mci,scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280","-c:v","libx264","-pix_fmt","yuv420p",str(out/"motion.mp4"))
+# Neural narration is optional; preserve the motion-only result if service is unavailable.
+try:
+    run("edge-tts","--voice","en-US-AriaNeural","--text","Enjoy the little moments.","--write-media",str(out/"voice.mp3"))
+    run("ffmpeg","-y","-i",str(out/"motion.mp4"),"-i",str(out/"voice.mp3"),"-af","apad","-map","0:v","-map","1:a","-c:v","copy","-c:a","aac","-shortest",str(out/"short.mp4"))
+except subprocess.CalledProcessError:
+    import shutil
+    shutil.copyfile(out/"motion.mp4",out/"short.mp4")
+    (out/"voice_status.txt").write_text("Neural voice unavailable; silent motion preview.")
