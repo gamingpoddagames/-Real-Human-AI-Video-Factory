@@ -19,7 +19,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -U kaggle
+      - name: Install and verify Kaggle CLI
+        run: |
+          python -m pip install -U kaggle six
+          python -m pip check
+          kaggle --version
       - name: Submit free GPU job
         run: |
           test -n "$KAGGLE_API_TOKEN"
