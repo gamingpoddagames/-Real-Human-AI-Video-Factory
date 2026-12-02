@@ -1,0 +1,33 @@
+name: CPU AI video experiment
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - cpu_preview.py
+      - .github/workflows/cpu-preview.yml
+permissions:
+  contents: read
+concurrency:
+  group: cpu-preview
+  cancel-in-progress: true
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install 'diffusers>=0.33.1,<0.37' 'transformers>=4.49,<5' accelerate imageio[ffmpeg] safetensors
+      - run: python -u cpu_preview.py
+      - run: ffmpeg -v error -i output/preview.mp4 -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu-ai-video
+          path: output/
+          retention-days: 7
