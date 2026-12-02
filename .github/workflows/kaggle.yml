@@ -1,0 +1,49 @@
+name: Kaggle AI video
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 4 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: kaggle-video
+  cancel-in-progress: false
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -U kaggle
+      - name: Submit free GPU job
+        run: |
+          test -n "$KAGGLE_API_TOKEN"
+          python kaggle_submit.py
+          kaggle kernels push -p kaggle_job
+      - name: Wait and retrieve
+        run: |
+          for i in $(seq 1 80); do
+            status=$(kaggle kernels status gamingpodda/real-human-ai-video-factory)
+            echo "$status"
+            case "${status,,}" in
+              *complete*) kaggle kernels output gamingpodda/real-human-ai-video-factory -p results; exit 0 ;;
+              *error*|*cancel*) exit 1 ;;
+            esac
+            sleep 120
+          done
+          exit 1
+      - name: Verify video exists
+        run: |
+          video=$(find results -name preview.mp4 -print -quit)
+          test -n "$video"
+          ffmpeg -v error -i "$video" -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realistic-video
+          path: results/
+          retention-days: 7
