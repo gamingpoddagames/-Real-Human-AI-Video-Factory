@@ -28,7 +28,8 @@ jobs:
         run: |
           test -n "$KAGGLE_API_TOKEN"
           python kaggle_submit.py
-          kaggle kernels push -p kaggle_job
+          kaggle kernels push --help
+          kaggle kernels push -p kaggle_job --accelerator NvidiaTeslaT4
       - name: Wait and retrieve
         run: |
           for i in $(seq 1 80); do
