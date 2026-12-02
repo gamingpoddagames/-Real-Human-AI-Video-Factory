@@ -24,9 +24,15 @@ jobs:
       - run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install 'diffusers>=0.33.1,<0.37' 'transformers>=4.49,<5' accelerate imageio[ffmpeg] safetensors
+      - name: Install and verify FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
       - run: python -u cpu_preview.py
       - run: ffmpeg -v error -i output/preview.mp4 -f null -
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: cpu-ai-video
           path: output/
