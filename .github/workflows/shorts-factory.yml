@@ -1,0 +1,30 @@
+name: Shorts Factory
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - shorts_factory.py
+      - .github/workflows/shorts-factory.yml
+  schedule:
+    - cron: '23 3 * * *'
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install 'diffusers==0.32.2' 'transformers==4.48.3' accelerate safetensors pillow
+      - run: python -u shorts_factory.py
+      - run: ffprobe -v error -show_format -show_streams shorts_output/short.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shorts-factory-preview
+          path: shorts_output/
