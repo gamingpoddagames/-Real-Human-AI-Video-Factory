@@ -1,0 +1,36 @@
+name: Real human video preview
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: Optional custom video prompt
+        required: false
+  schedule:
+    - cron: '23 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: video-generation
+  cancel-in-progress: false
+jobs:
+  generate:
+    if: vars.FREE_GPU_READY == 'true'
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 90
+    env:
+      VIDEO_PROMPT: ${{ inputs.prompt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check GPU
+        run: nvidia-smi
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Generate video
+        run: python generate.py
+      - name: Validate MP4
+        run: ffmpeg -v error -i output/preview.mp4 -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-human-preview
+          path: output/
+          retention-days: 7
